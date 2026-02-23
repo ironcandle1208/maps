@@ -1,0 +1,60 @@
+services:
+  db:
+    image: postgis/postgis:16-3.4
+    container_name: maps_db
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: maps_development
+    ports:
+      - "55432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+  backend:
+    image: ruby:3.3
+    container_name: maps_backend
+    working_dir: /app
+    volumes:
+      - ./backend:/app
+      - bundle_cache:/usr/local/bundle
+    environment:
+      RAILS_ENV: development
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_USERNAME: postgres
+      DB_PASSWORD: postgres
+      FRONTEND_ORIGIN: http://localhost:15173
+    # DB起動直後の接続失敗を吸収するため、db:prepareは成功するまでリトライする。
+    command: >
+      bash -lc "bundle install &&
+      until bundle exec rails db:prepare; do sleep 2; done &&
+      bundle exec rails db:seed &&
+      rm -f tmp/pids/server.pid &&
+      bundle exec rails server -b 0.0.0.0 -p 3000"
+    ports:
+      - "13000:3000"
+    depends_on:
+      - db
+
+  frontend:
+    image: node:24
+    container_name: maps_frontend
+    working_dir: /app
+    volumes:
+      - ./frontend:/app
+      - node_modules_cache:/app/node_modules
+    command: >
+      bash -lc "npm install &&
+      npm run dev -- --host 0.0.0.0 --port 5173"
+    environment:
+      VITE_BACKEND_BASE_URL: http://localhost:13000
+    ports:
+      - "15173:5173"
+    depends_on:
+      - backend
+
+volumes:
+  postgres_data:
+  bundle_cache:
+  node_modules_cache:
